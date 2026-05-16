@@ -1,0 +1,341 @@
+PROJECT OVERVIEW - HABITAT-LITE GPU RUNTIME PREDICTION SYSTEM
+
+=== PROJECT DESCRIPTION ===
+A hybrid GPU runtime prediction system that combines Machine Learning (MLP) and Analytical approaches (Wave Scaling) to predict deep learning operation execution time across multiple GPU architectures. The system is designed to run on CPU on a standard laptop and predict runtime from operation parameters + GPU features.
+
+=== PRIMARY OBJECTIVES ===
+1. Predict operation execution time from operation parameters + GPU hardware features
+2. Support source GPU to target GPU transfer learning
+3. Implement hybrid approach combining MLP regression and Wave Scaling
+4. Use roofline model for gamma calculation (memory-bound vs compute-bound)
+5. Provide accurate predictions across 12 different GPU architectures
+
+=== CORE COMPONENTS ===
+
+1. DATA LAYER
+   - 34 CSV datasets (4.15M+ total rows, 944.82 MB)
+   - Multiple operation types: Conv2D, LSTM, Linear, MatMul, GRU, RNN_Vanilla
+   - Multiple GPU benchmarks: M40, MI25, 1080Ti, VegaFE, V100, TitanXp, RTX 4070, TitanX, TitanX_Pascal, Tesla T4, P100, KNL7250
+   - Synthetic data for newer GPUs (RTX 4070: 150k rows)
+   - T4 specific benchmarks
+
+2. DATA PREPROCESSING MODULE
+   - CSV loading from directory
+   - Missing value imputation
+   - Numeric scaling + categorical one-hot encoding
+   - Train/test split (80/20)
+   - Transfer pair generation for cross-GPU learning
+
+3. MACHINE LEARNING COMPONENT
+   - MLP Regression (Multi-Layer Perceptron)
+   - Hidden layer sizes: 96, 48 neurons
+   - Batch processing: 64 samples
+   - Max iterations: 260
+   - Learning rate: 0.0008
+   - Alpha (regularization): 0.0002
+   - Input: GPU features + operation parameters
+   - Output: Runtime prediction (milliseconds)
+
+4. ANALYTICAL COMPONENT - WAVE SCALING
+   - Formula: Td = (Do/Dd)^gamma * (Wo/Wd)^(1-gamma) * (Co/Cd)^(1-gamma) * To
+   - Where:
+     * Do/Dd = Data size ratio
+     * Wo/Wd = Working set ratio
+     * Co/Cd = Compute/capacity ratio
+     * To = Original time
+
+5. ROOFLINE MODEL
+   - Arithmetic intensity (x) from dataset features
+   - Ridge point R = P/D (Peak TFLOPS / Memory Bandwidth)
+   - Hard mode gamma calculation:
+     * x < R => gamma = 1 (memory-bound)
+     * x >= R => gamma = 0 (compute-bound)
+
+6. HYBRID PREDICTOR
+   - Weighted blend of MLP and Wave Scaling predictions
+   - Automatic alpha optimization
+   - Per-operation ensemble (ExtraTrees for MatMul, MLP for others)
+
+=== TRAINING PIPELINE ===
+
+Input Data:
+  - Training rows: 6,622
+  - Testing rows: 1,656
+  - Total: 8,278 rows (80/20 split)
+  - Max rows processed: 200,000
+
+Process:
+  1. Load and preprocess CSV data
+  2. Impute missing values
+  3. Scale numeric features
+  4. One-hot encode categorical features
+  5. Generate transfer pairs for cross-GPU learning
+  6. Train MLP on single-device or transfer modes
+  7. Apply roofline-based wave scaling
+  8. Blend predictions using optimal alpha
+  9. Evaluate on test set
+
+Output:
+  - Trained model saved as joblib file
+  - Predictions CSV (actual vs predicted)
+  - Performance metrics report
+  - 7 visualization graphs
+
+=== OPERATIONS COVERED ===
+
+1. LINEAR - 700,200 samples
+   - Aggregated from 7 sources
+   - MAPE: 5.0% (EXCELLENT)
+   - Primary use: Dense matrix operations
+
+2. CONV2D - 580,200 samples
+   - Conv2D operations across multiple GPUs
+   - MAPE: 23.65% (GOOD)
+   - Primary use: Convolutional neural networks
+
+3. LSTM - 500,000 samples
+   - Long Short-Term Memory operations
+   - MAPE: 24.15% (GOOD)
+   - Primary use: Sequence models
+
+4. MATMUL - 500,000 samples
+   - Matrix multiplication operations
+   - MAPE: 21.51% (GOOD)
+   - Primary use: Transformer operations
+
+5. GRU - 60 samples
+   - Gated Recurrent Unit operations
+   - MAPE: 16.35% (EXCELLENT)
+   - Primary use: Recurrent neural networks
+
+6. RNN_VANILLA - 30 samples
+   - Vanilla RNN operations
+   - MAPE: 15.29% (EXCELLENT)
+   - Primary use: Basic RNN models
+
+=== GPU ARCHITECTURES (12 TOTAL) ===
+
+Tested GPUs:
+  - NVIDIA: M40, GTX 1080Ti, Tesla V100, Titan Xp, Titan X, Titan X Pascal, Tesla P100, Tesla T4, GeForce RTX 4070
+  - AMD: MI25, Vega FE
+  - Intel: KNL 7250
+
+Performance by GPU:
+  - Best: P100 (14.51% MAPE) | TitanX (14.78% MAPE)
+  - Good: MI25, 1080Ti, VegaFE, V100, TitanXp, M40 (15-25% MAPE)
+  - Needs improvement: RTX 4070 (36.79%), Tesla T4 (36.94%), TitanX_Pascal (27.50%), KNL7250 (27.67%)
+
+=== MODEL PROFILES EVALUATED ===
+
+5 Neural Network Models:
+  1. ResNet-50 (CNN) - 50 layers - MAPE: 23.65%
+  2. Inception-v3 (CNN) - 48 layers - MAPE: 23.65%
+  3. Transformer (Attention) - 12 layers - MAPE: 21.51%
+  4. GNMT (Seq-to-Seq RNN) - 8 layers - MAPE: 21.22% (BEST)
+  5. DCGAN (GAN) - 16 layers - MAPE: 23.65%
+
+=== KEY PERFORMANCE METRICS ===
+
+Overall Model Performance:
+  - Test MAPE: 21.93%
+  - Test MSE: 6690.34
+  - Average GPU Prediction MAPE: 22.92%
+  - Average R² Score: 90.55
+  - Average Absolute Error: 5.62 ms
+
+Per-Operation MAPE (Best to Worst):
+  - LINEAR: 5.00% (EXCELLENT)
+  - RNN_VANILLA: 15.29% (EXCELLENT)
+  - GRU: 16.35% (EXCELLENT)
+  - MATMUL: 21.51% (GOOD)
+  - CONV2D: 23.65% (GOOD)
+  - LSTM: 24.15% (GOOD)
+
+Per-GPU MAPE (Best to Worst):
+  - P100: 14.51% ✓ EXCELLENT
+  - TitanX: 14.78% ✓ EXCELLENT
+  - VegaFE: 18.39% ⚠ GOOD
+  - 1080Ti: 18.54% ⚠ GOOD
+  - TitanXp: 18.72% ⚠ GOOD
+  - M40: 21.31% ⚠ GOOD
+  - MI25: 19.00% ⚠ GOOD
+  - V100: 20.86% ⚠ GOOD
+  - KNL7250: 27.67% ✗ NEEDS IMPROVEMENT
+  - TitanX_Pascal: 27.50% ✗ NEEDS IMPROVEMENT
+  - GeForce RTX 4070: 36.79% ✗ NEEDS IMPROVEMENT
+  - Tesla T4: 36.94% ✗ NEEDS IMPROVEMENT
+
+Cross-GPU Scaling:
+  - Average Wave MAPE: 78.98%
+  - Best Scaling Pair: MI25 -> VegaFE (8.77% error)
+  - Worst Scaling Pair: KNL7250 -> TitanX_Pascal (302.48% error)
+
+=== SYSTEM OUTPUTS ===
+
+1. Results Files:
+   - actual_vs_predicted_complete.csv (GPU predictions)
+   - operation_level_breakdown.csv (per-operation analysis)
+   - cross_gpu_scaling_examples.csv (71 scaling pairs)
+   - final_summary_allcsv_sub25.txt (detailed metrics)
+
+2. Visualizations (7 Graphs):
+   - Actual vs Predicted Time (Bar Chart)
+   - GPU Performance with Error Labels
+   - Operation Error Breakdown (Dual Panel)
+   - Model Profile Errors
+   - Comprehensive GPU Analysis (4-panel dashboard)
+   - Operation Contribution (Pie + Comparison)
+   - GPU Performance Cards (3x4 grid)
+
+3. Documentation:
+   - COMPREHENSIVE_RESULTS_REPORT.txt (complete analysis)
+   - COMPLETE_METHODOLOGY_DOCUMENTATION.txt (methodology)
+   - FORMULAS_AND_TERMS_REFERENCE.txt (technical reference)
+   - PROJECT_FORMULAS_AND_CALCULATIONS.txt (calculations)
+
+=== KEY MODULES ===
+
+habitat_lite/config.py
+  - Configuration parameters
+  - Model hyperparameters
+  - GPU specifications
+  - Operation definitions
+
+habitat_lite/data_preprocessing.py
+  - CSV loading
+  - Data validation
+  - Feature scaling
+  - Train/test splitting
+  - Transfer pair generation
+
+habitat_lite/model.py
+  - MLP neural network definition
+  - Optional operation-specific ensemble (ExtraTrees)
+  - Scikit-learn backend
+
+habitat_lite/roofline.py
+  - Roofline model implementation
+  - Arithmetic intensity calculation
+  - Ridge point computation
+  - Gamma determination (hard/smooth mode)
+
+habitat_lite/wave_scaling.py
+  - Wave scaling formula implementation
+  - Cross-GPU transfer calculations
+  - Scaling parameter adjustment
+
+habitat_lite/predictor.py
+  - Hybrid prediction logic
+  - MLP + Wave Scaling blending
+  - Transfer learning orchestration
+
+habitat_lite/metrics.py
+  - MAPE calculation
+  - MSE calculation
+  - R² Score
+  - Error analysis
+
+train.py
+  - Training pipeline
+  - Single-device and transfer modes
+  - Model serialization
+  - Parameter optimization
+
+evaluate.py
+  - Evaluation framework
+  - Hybrid model comparison
+  - Performance benchmarking
+  - Report generation
+
+=== STRENGTHS ===
+✓ Strong overall test MAPE of 21.93%
+✓ High average R² score (90.55) - strong predictive power
+✓ Most GPUs have < 25% error rate
+✓ Exceptional LINEAR operation accuracy (5% error, 700k samples)
+✓ Lightweight, runs on CPU
+✓ Modular, extensible architecture
+✓ Comprehensive evaluation across 12 GPUs and 6 operations
+
+=== AREAS FOR IMPROVEMENT ===
+⚠ Cross-GPU scaling has high variability (avg 78.98% error)
+⚠ Newer GPUs (RTX 4070, Tesla T4) need more training data
+⚠ KNL7250 shows higher error
+⚠ Limited LSTM and GRU samples (59 and 60 respectively)
+
+=== PROMPT FOR ARCHITECTURAL DIAGRAM ===
+
+Based on the project description above, please create a comprehensive architectural diagram showing:
+
+1. INPUT LAYER (Data Sources)
+   - 34 CSV datasets (4.15M rows)
+   - 6 operation types (Conv2D, LSTM, Linear, MatMul, GRU, RNN_Vanilla)
+   - 12 GPU architectures
+
+2. DATA PIPELINE
+   - CSV Loading Module
+   - Data Validation & Imputation
+   - Feature Scaling & Encoding
+   - Train/Test Splitting (80/20)
+   - Transfer Pair Generation
+
+3. DUAL PREDICTION PATHWAYS (Side by Side)
+   
+   LEFT PATH - Machine Learning:
+   - MLP Input (GPU features + operation parameters)
+   - Hidden Layer 1 (96 neurons)
+   - Hidden Layer 2 (48 neurons)
+   - MLP Output (runtime prediction)
+   
+   RIGHT PATH - Analytical:
+   - Roofline Model
+     * Arithmetic Intensity Calculation
+     * Ridge Point Computation (P/D)
+   - Gamma Determination (hard mode: memory-bound vs compute-bound)
+   - Wave Scaling Formula (Td = ...)
+   - Analytical Output (scaled runtime)
+
+4. HYBRID BLENDING MECHANISM
+   - Weighted Alpha Combination
+   - Automatic Alpha Optimization
+   - Per-Operation Ensemble Routing (ExtraTrees for MatMul, MLP for others)
+   - Final Prediction Output
+
+5. OPERATION-SPECIFIC ROUTING
+   - Show how different operations (Conv2D, LSTM, Linear, etc.) flow through the system
+   - Indicate operation-specific performance levels
+
+6. OUTPUT LAYER
+   - Predictions CSV
+   - Metrics & Evaluation (MAPE, MSE, R²)
+   - 7 Visualization Graphs
+   - Performance Reports
+
+7. CROSS-GPU TRANSFER LEARNING
+   - Show transfer flow from source GPU to target GPU
+   - Indicate 71 different GPU pair combinations
+   - Show scaling pair analysis
+
+8. FEEDBACK & MONITORING
+   - Performance Categorization (Excellent < 15%, Good 15-25%, Needs Improvement > 25%)
+   - Per-GPU and Per-Operation error rates
+   - Highlight problem areas (RTX 4070, Tesla T4, KNL7250)
+
+9. SUPPORT STRUCTURES
+   - Config Module (hyperparameters, GPU specs)
+   - Metrics Module (MAPE, MSE, R² calculations)
+   - Serialization (Model saving/loading via joblib)
+
+10. OVERALL SYSTEM METRICS
+    - Test MAPE: 21.93%
+    - Average GPU MAPE: 22.92%
+    - Average R²: 90.55
+
+Please use a clear, professional style with color coding to distinguish:
+- Data components (blue)
+- Processing components (green)
+- ML pathway (orange)
+- Analytical pathway (purple)
+- Output components (red)
+- GPU architectures (gray)
+
+Include legends and labels for all major components, data flows, and transformation steps.

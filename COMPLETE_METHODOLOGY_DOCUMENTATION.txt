@@ -1,0 +1,225 @@
+HOW TO RUN + HOW IT WORKS (A→Z) — Habitat-Lite GPU Runtime Prediction Prototype
+
+1) Quick execution (Windows / PowerShell)
+
+A. Setup (one-time)
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+New-Item -ItemType Directory -Force models, results | Out-Null
+
+B. Train: single-device baseline MLP
+.\.venv\Scripts\python.exe train.py --data dataset/dataset.csv --mode single --max-rows 200000 --hidden-sizes 64,32 --batch-size 128 --max-iter 120 --target-transform log1p --model-out models/mlp_runtime_tuned.joblib
+
+C. Train: transfer MLP (predict target/source ratio)
+.\.venv\Scripts\python.exe train.py --data dataset/dataset.csv --mode transfer --transfer-target ratio --hidden-sizes 96,48 --batch-size 64 --max-iter 220 --learning-rate 0.0008 --alpha 0.0002 --max-rows 200000 --max-pairs-per-group 4 --max-groups 12000 --model-out models/mlp_runtime_transfer_ratio.joblib
+
+D. Train: operation-aware “sub-25%” transfer (MLP + ExtraTrees heads)
+.\.venv\Scripts\python.exe train.py --data dataset/dataset.csv --mode transfer --transfer-target ratio --max-rows 200000 --max-pairs-per-group 16 --max-groups 50000 --hidden-sizes 96,48 --batch-size 64 --max-iter 260 --learning-rate 0.0008 --alpha 0.0002 --per-op-ensemble --ensemble-extra-trees-ops matmul --ensemble-min-op-samples 30 --model-out models/mlp_runtime_transfer_sub25.joblib
+
+E. Evaluate: MLP vs Wave Scaling vs Hybrid (quick)
+.\.venv\Scripts\python.exe evaluate.py --data dataset/dataset.csv --max-rows 200000 --max-pairs-per-group 4 --max-groups 12000 --transfer-target ratio --auto-hybrid-alpha --gamma-mode hard
+
+F. Final evaluation: all CSVs + detailed reports
+.\.venv\Scripts\python.exe evaluate.py --data dataset --pattern "*.csv" --max-rows 5000000 --transfer-target ratio --max-pairs-per-group 16 --max-groups 50000 --hidden-sizes 96,48 --batch-size 64 --max-iter 260 --learning-rate 0.0008 --alpha 0.0002 --per-op-ensemble --ensemble-extra-trees-ops matmul,conv2d --ensemble-min-op-samples 30 --auto-hybrid-alpha --gamma-mode hard --report-per-op --report-model-profiles | Tee-Object -FilePath results/eval_allcsv_sub25_final.txt
+
+2) Architecture overview (what the repo implements)
+
+Goal:
+Predict GPU operation/runtime time on a target GPU using:
+- Machine Learning: an MLP regressor (learned scaling)
+- Analytical model: wave scaling using roofline-inspired gamma
+- Hybrid: weighted blend of MLP and wave scaling
+
+Core formulas:
+A) Wave scaling prediction:
+Td = (Do/Dd)^gamma × (Wo/Wd)^(1-gamma) × (Co/Cd)^(1-gamma) × To
+
+- To: source runtime
+- Do/Dd: source/target memory bandwidth
+- Wo/Wd: estimated wave size / parallelism proxy
+- Co/Cd: source/target clock speed
+- gamma: roofline parameter deciding memory-bound vs compute-bound scaling
+
+B) Hybrid prediction:
+pred_hybrid = alpha * pred_mlp + (1-alpha) * pred_wave
+Hybrid uses wave only for rows where wave prediction is finite; otherwise falls back to MLP.
+
+3) End-to-end runtime flow (A→Z)
+
+A) Entry points
+1. train.py
+- Builds a training dataset (single or transfer)
+- Trains an MLP (or per-op ensemble MLP/ExtraTrees)
+- Converts predictions back to actual time if training on ratios
+- Computes MAPE/MSE and saves model (.joblib)
+
+2. evaluate.py
+- Builds transfer-pair dataset for evaluation
+- Trains an MLP (or per-op ensemble)
+- Predicts on test with:
+  (i) MLP only
+  (ii) wave scaling only
+  (iii) hybrid blend
+- Prints overall MAPE and optional breakdowns (per operation / model profiles)
+
+B) Data loading
+habitat_lite/data_preprocessing.py::load_csv_files
+- Accepts either:
+  - a CSV file path
+  - or a directory + glob pattern (default *.csv)
+- Reads CSVs with optional nrows cap (max_rows)
+- Concatenates into one DataFrame
+- Adds __source_file column
+
+C) Single-device preprocessing (train mode “single”)
+habitat_lite/data_preprocessing.py::prepare_single_device_data
+- Finds target column from:
+  - --target-col if given
+  - otherwise first existing among time_ms, time, latency_ms
+- Features are intersection of:
+  - OPERATION_FEATURE_CANDIDATES
+  - SINGLE_GPU_FEATURE_CANDIDATES
+- Drops rows with missing numeric target
+
+D) Transfer-pair construction
+habitat_lite/data_preprocessing.py::build_transfer_table
+- If transfer columns already exist (src_time_ms and tgt_time_ms), it uses them directly.
+- Otherwise it constructs transfer pairs by:
+  1) grouping rows by operation configuration keys (op params except GPU identity)
+  2) aggregating repeated measurements per GPU (median of numeric columns)
+  3) sampling random (src_gpu, tgt_gpu) pairs within each op-config group
+  4) limiting sampling via:
+     - max_pairs_per_group
+     - max_groups
+
+Standardization:
+_standardize_transfer_columns creates canonical column names:
+- src_time_ms, tgt_time_ms
+- src_gpu, tgt_gpu
+- src_mem_bw_gbps, tgt_mem_bw_gbps
+- src_peak_tflops, tgt_peak_tflops
+- src_sm, tgt_sm
+- src_clock_mhz, tgt_clock_mhz
+
+E) Transfer ML dataset (X and y)
+habitat_lite/data_preprocessing.py::transfer_to_mlp_xy
+- Builds feature matrix from:
+  - operation parameter columns in OPERATION_FEATURE_CANDIDATES
+  - canonical source/target GPU columns (src_*, tgt_*)
+  - and “ratio features” (stabilize transfer learning):
+    bw_ratio = src_mem_bw_gbps / tgt_mem_bw_gbps
+    flops_ratio = src_peak_tflops / tgt_peak_tflops
+    sm_ratio = src_sm / tgt_sm
+    clock_ratio = src_clock_mhz / tgt_clock_mhz
+- y is:
+  - default target_col (tgt_time_ms)
+  - or used as ratio by train.py when --transfer-target ratio:
+    y_model = tgt_time_ms / src_time_ms
+
+F) MLP model training and inference
+habitat_lite/model.py::LightweightMLPRegressor
+
+1) Preprocessing pipeline built from the training DataFrame:
+- numeric columns:
+  - median imputation
+  - StandardScaler
+- categorical columns:
+  - most-frequent imputation
+  - OneHotEncoder(handle_unknown="ignore")
+
+2) Target transform (stability for skewed runtimes):
+- log1p: y_fit = log(1+y), inverse with expm1 at predict-time
+- log: y_fit = log(max(y, tiny)), inverse with exp at predict-time
+- none: no transform
+
+3) Learner:
+- sklearn.neural_network.MLPRegressor with:
+  - relu activation
+  - adam solver
+  - L2 regularization via alpha
+  - configurable hidden sizes, batch size, max iter
+
+4) Non-negativity:
+- training clamps y to >= 0
+- predict clamps final runtime predictions to >= 0
+
+G) Optional per-operation ensemble
+habitat_lite/op_ensemble.py::OperationEnsembleRegressor
+- Always trains:
+  - a global head (on all data)
+- Optionally trains dedicated op heads for each op label:
+  - if op sample count >= min_op_samples
+  - ExtraTrees head for ops listed in --ensemble-extra-trees-ops
+  - MLP head for other ops
+
+Prediction:
+- route each row by its op label to the corresponding head
+- fallback to global head if no dedicated head exists
+
+H) Wave scaling prediction (analytical)
+habitat_lite/wave_scaling.py::predict_wave_scaled_time
+For each transfer row, extract/derive:
+- To = src_time_ms
+- Do = src_mem_bw_gbps
+- Dd = tgt_mem_bw_gbps
+- Co = src_clock_mhz (fallback default)
+- Cd = tgt_clock_mhz (fallback default)
+
+Wave size:
+- if src_wave_size/tgt_wave_size exist → use them
+- else estimate:
+  wave ≈ sm_count * occupancy_approx * blocks_per_sm
+
+Roofline gamma:
+habitat_lite/roofline.py
+- ridge_point = peak_tflops / mem_bw_gbps (unit-consistent after scaling)
+- gamma_from_roofline:
+  - hard mode:
+    gamma = 1 if arithmetic_intensity < ridge else 0
+  - smooth mode exists but hard is default
+
+Final wave scaling:
+- uses the formula:
+  Td = (Do/Dd)^gamma * (Wo/Wd)^(1-gamma) * (Co/Cd)^(1-gamma) * To
+
+If inputs are missing, wave_pred may be non-finite; hybrid skips those rows.
+
+I) Hybrid blend
+habitat_lite/predictor.py::HybridPredictor::predict_hybrid
+- mlp_pred = MLP predictions
+- wave_pred = wave scaling predictions
+- valid_wave = isfinite(wave_pred)
+- hybrid[valid] = alpha * mlp + (1-alpha) * wave
+- hybrid[invalid] stays as mlp
+
+Optional:
+--auto-hybrid-alpha in evaluate.py:
+- tests alpha in a grid [0..1]
+- chooses alpha that minimizes train MAPE
+
+J) Metrics
+habitat_lite/metrics.py::regression_metrics
+- MAPE:
+  mean(abs((y_true - y_pred) / max(|y_true|, eps))) * 100
+- MSE:
+  mean((y_true - y_pred)^2)
+
+4) Expected outputs / artifacts
+- models/*.joblib
+  - created by train.py when you pass --model-out
+  - contains:
+    - config (hyperparameters)
+    - pipeline (preprocessor + trained model)
+
+- results logs (only if you pipe to Tee-Object as shown in RUN_PROJECT_COMMANDS.md)
+  - results/train_*.txt
+  - results/eval_*.txt
+
+5) Notes about your dataset folder
+- Some hab_* CSVs may already contain transfer-like columns (src_*, tgt_*), but targets may be empty.
+- The pipeline handles this by:
+  - using existing src_time_ms / tgt_time_ms if present, else
+  - constructing pairs from single-device rows
+
+END

@@ -1,0 +1,279 @@
+COMPLETE PROJECT RESULTS - IMAGE GENERATION PROMPT
+
+Use this prompt with Claude's image generation, Mermaid diagrams, Plotly, matplotlib, or any visualization tool to create a comprehensive results dashboard/infographic.
+
+================================================================================
+PROMPT FOR IMAGE GENERATION
+================================================================================
+
+Create a professional, comprehensive infographic/dashboard showing ALL the results 
+from a GPU Runtime Prediction System project. The image should include:
+
+=== MAIN TITLE & HEADER ===
+Title: "GPU Runtime Prediction System - Complete Results Analysis"
+Subtitle: "Hybrid MLP + Wave Scaling Model Performance"
+Date: April 26, 2026
+Overall Status: ✓ SUCCESSFUL
+
+=== SECTION 1: EXECUTIVE METRICS (Top Center) ===
+Display in large, prominent boxes:
+
+┌─────────────────────────────────────────────────────────────────────┐
+│  TEST MAPE          TEST MSE          AVG GPU MAPE       AVG R²     │
+│   21.93%            6690.34            22.92%            90.55      │
+│ (GOOD ACCURACY)   (LOW ERROR)      (RELIABLE)        (EXCELLENT)   │
+└─────────────────────────────────────────────────────────────────────┘
+
+Additional metrics:
+• Average Absolute Error: 5.62 ms
+• Training Rows: 6,622 | Testing Rows: 1,656
+• Total Datasets: 34 | Total Data: 4.15M rows | Size: 944.82 MB
+
+=== SECTION 2: GPU PERFORMANCE BREAKDOWN (Left Side) ===
+
+Show as 3 categories:
+
+✓ EXCELLENT (< 15% error) - 2 GPUs
+P100 ..................... 14.51% MAPE
+TitanX ................... 14.78% MAPE
+
+⚠ GOOD (15-25% error) - 6 GPUs
+MI25 ..................... 19.00% MAPE
+1080Ti ................... 18.54% MAPE
+VegaFE ................... 18.39% MAPE
+V100 ..................... 20.86% MAPE
+TitanXp .................. 18.72% MAPE
+M40 ...................... 21.31% MAPE
+
+✗ NEEDS IMPROVEMENT (> 25% error) - 4 GPUs
+KNL7250 .................. 27.67% MAPE
+TitanX_Pascal ............ 27.50% MAPE
+GeForce RTX 4070 ......... 36.79% MAPE
+Tesla T4 ................. 36.94% MAPE
+
+Include a color-coded bar chart showing MAPE for all 12 GPUs
+(Green for < 15%, Yellow for 15-25%, Red for > 25%)
+
+=== SECTION 3: OPERATION PERFORMANCE (Right Side) ===
+
+Show performance metrics for 6 operations:
+
+┌──────────────────────────────────────────────────────┐
+│ OPERATION      SAMPLES    MAPE    STATUS            │
+├──────────────────────────────────────────────────────┤
+│ LINEAR         700,200    5.00%   ✓ EXCELLENT       │
+│ RNN_VANILLA    30         15.29%  ✓ EXCELLENT       │
+│ GRU            60         16.35%  ✓ EXCELLENT       │
+│ MATMUL         999        21.51%  ⚠ GOOD            │
+│ CONV2D         489        23.65%  ⚠ GOOD            │
+│ LSTM           59         24.15%  ⚠ GOOD            │
+└──────────────────────────────────────────────────────┘
+
+Include a horizontal bar chart with MAPE percentages
+Color-code bars: Green (EXCELLENT), Yellow (GOOD)
+
+=== SECTION 4: ACTUAL vs PREDICTED TIME (Center Bottom) ===
+
+Create a detailed table showing for each GPU:
+
+GPU Name           Actual (ms)    Predicted (ms)    Difference    Error %
+────────────────────────────────────────────────────────────────────────
+M40                42.95          37.57            -5.38         21.31%
+MI25               30.27          31.42            +1.15         19.00%
+1080Ti             19.82          19.26            -0.57         18.54%
+VegaFE             32.89          29.56            -3.32         18.39%
+V100               19.59          20.20            +0.61         20.86%
+TitanXp            44.03          43.42            -0.61         18.72%
+RTX 4070           63.55          34.09           -29.46         36.79%  ⚠
+TitanX             81.85          86.63            +4.78         14.78%
+TitanX_Pascal      54.38          51.94            -2.44         27.50%  ⚠
+Tesla T4          281.35         266.04           -15.31         36.94%  ⚠
+P100               18.01          17.01            -1.00         14.51%
+KNL7250            23.04          20.27            -2.77         27.67%  ⚠
+
+Include scatter plot: Actual vs Predicted with y=x reference line
+
+=== SECTION 5: MODEL PROFILES EVALUATION ===
+
+Show 5 neural network models tested:
+
+┌─────────────────────────────────────────────────────┐
+│ MODEL              TYPE              MAPE           │
+├─────────────────────────────────────────────────────┤
+│ GNMT               Seq-to-Seq RNN     21.22% (BEST) │
+│ Transformer        Attention (12L)    21.51%        │
+│ ResNet-50          CNN (50L)          23.65%        │
+│ Inception-v3       CNN (48L)          23.65%        │
+│ DCGAN              GAN (16L)          23.65%        │
+└─────────────────────────────────────────────────────┘
+
+=== SECTION 6: CROSS-GPU SCALING ANALYSIS ===
+
+Show in a separate box:
+
+Total GPU Pairs Analyzed: 71
+Average Wave MAPE: 78.98%
+
+Best Scaling Pair: MI25 → VegaFE (8.77% error) ✓
+Most Challenging: KNL7250 → TitanX_Pascal (302.48% error) ⚠
+
+Include a note: "Cross-GPU scaling shows variability, indicating opportunity for 
+improvement through enhanced transfer learning techniques"
+
+=== SECTION 7: DATA DISTRIBUTION PIE CHART ===
+
+Show operation time contributions:
+
+Operating Time Contribution:
+- CONV2D: 36.78%
+- GRU: 33.43%
+- LINEAR: 6.30%
+- MATMUL: 26.70%
+- LSTM: 2.37%
+- RNN_VANILLA: 0.72%
+
+(Display as colorful pie chart)
+
+=== SECTION 8: STATISTICAL SUMMARY (Bottom Left) ===
+
+┌──────────────────────────────────────────────┐
+│ MAPE ERROR DISTRIBUTION (12 GPUs)            │
+├──────────────────────────────────────────────┤
+│ Mean .................... 22.92%              │
+│ Median .................. 19.93%              │
+│ Std Dev ................. 7.68%               │
+│ Min (Best) .............. 14.51% (P100)      │
+│ Max (Worst) ............. 36.94% (Tesla T4) │
+└──────────────────────────────────────────────┘
+
+┌──────────────────────────────────────────────┐
+│ R² SCORE DISTRIBUTION (12 GPUs)              │
+├──────────────────────────────────────────────┤
+│ Mean .................... 90.55               │
+│ Median .................. 94.50               │
+│ Std Dev ................. 12.16               │
+│ Min ..................... 53.65 (RTX 4070)   │
+│ Max ..................... 98.62 (TitanXp)    │
+└──────────────────────────────────────────────┘
+
+=== SECTION 9: KEY FINDINGS & RECOMMENDATIONS (Bottom Right) ===
+
+STRENGTHS ✓
+✓ Strong test MAPE of 21.93%
+✓ High average R² (90.55) - strong predictive power
+✓ 8 of 12 GPUs have < 25% error rate
+✓ Exceptional LINEAR operation (5% error, 700k samples)
+✓ Lightweight, runs on CPU
+✓ Modular, extensible design
+
+AREAS FOR IMPROVEMENT ⚠
+⚠ Cross-GPU scaling (78.98% avg error)
+⚠ RTX 4070 & Tesla T4 need more data
+⚠ KNL7250 has higher error
+⚠ Limited LSTM/GRU samples
+
+RECOMMENDATIONS →
+1. Collect more Tesla T4 & RTX 4070 samples
+2. Implement GPU-specific feature engineering
+3. Use ensemble methods for scaling
+4. Continue multi-source data aggregation
+
+=== SECTION 10: SYSTEM ARCHITECTURE (Side Panel) ===
+
+Show as simple flowchart/boxes:
+
+INPUT (34 Datasets, 4.15M rows)
+↓
+DATA PREPROCESSING (Scaling, Encoding, Splitting)
+↓
+┌─────────────────────────────────┐
+│  DUAL PREDICTION PATHWAYS        │
+│                                  │
+│  ↙ MLP ↙          ↙ Wave Scaling │
+│  (96,48)          (Roofline)     │
+└─────────────────────────────────┘
+↓
+HYBRID BLENDING (Weighted Alpha)
+↓
+OUTPUT (Predictions, Metrics, Graphs)
+
+=== SECTION 11: SYSTEM SPECIFICATIONS ===
+
+Small text box showing:
+
+Dataset Size: 944.82 MB (34 files)
+Total Rows: 4,156,514
+Training Strategy: Hybrid (MLP + Wave Scaling)
+MLP Architecture: 96→48 hidden layers
+Training Rows: 6,622 | Testing Rows: 1,656
+Operations Supported: 6 (Conv2D, LSTM, Linear, MatMul, GRU, RNN_Vanilla)
+GPU Architectures: 12 (NVIDIA, AMD, Intel)
+Output Models: 5 (ResNet-50, Inception-v3, Transformer, GNMT, DCGAN)
+
+=== DESIGN RECOMMENDATIONS ===
+
+Color Scheme:
+- Blue: Data and inputs
+- Green: Excellent performance (< 15% error)
+- Yellow: Good performance (15-25% error)
+- Red/Orange: Needs improvement (> 25% error)
+- Gray: Neutral information
+- Purple: Analytical components
+- Orange: ML components
+
+Layout:
+- Organize in logical sections with clear hierarchies
+- Use white space effectively for readability
+- Include visual separators between sections
+- Use icons/badges for status indicators
+- Make all numbers large and easy to read
+- Include legend for color coding
+
+Typography:
+- Large bold headings for main metrics
+- Clear section headers
+- Readable table formatting
+- Consistent font throughout
+
+Visualizations to Include:
+1. Bar chart: GPU MAPE comparison (12 GPUs)
+2. Bar chart: Operation MAPE comparison (6 operations)
+3. Scatter plot: Actual vs Predicted Time
+4. Pie chart: Operation time contribution
+5. Horizontal bar chart: Model profile MAPE
+6. Table: Detailed GPU metrics
+7. Distribution plots: MAPE and R² statistics
+
+=== OVERALL IMAGE REQUIREMENTS ===
+
+Format: 16:9 widescreen (1920x1080 or larger for clarity)
+Style: Professional, clean, modern infographic
+Audience: Technical professionals and stakeholders
+Information Density: High - pack all key metrics but keep organized
+Interactivity: If digital, highlight key sections
+Print-friendly: If printing, ensure good contrast and visibility
+
+Quality: High resolution (300 DPI if printing, 150 DPI minimum if digital)
+File Format: PNG, SVG, or PDF recommended
+
+================================================================================
+HOW TO USE THIS PROMPT
+================================================================================
+
+1. Copy this entire prompt
+2. Paste into Claude with image generation capability
+3. Or use with:
+- Plotly for interactive dashboards
+- Matplotlib for static images
+- Mermaid for diagrams
+- Canva for design
+- Adobe Illustrator for professional graphics
+- Power BI or Tableau for business intelligence
+
+Specify which tool/platform you want to use, and the AI will adapt the prompt 
+accordingly.
+
+Example: "Create this dashboard using Plotly" or "Design this infographic for 
+printing in Adobe Illustrator" or "Generate this as a Mermaid diagram"
+
+================================================================================

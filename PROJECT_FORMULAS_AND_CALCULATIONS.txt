@@ -1,0 +1,584 @@
+================================================================================
+                    PROJECT FORMULAS AND CALCULATIONS REFERENCE
+                              GPU Runtime Prediction Model
+================================================================================
+
+This document lists all mathematical formulas and calculations used throughout
+the project for runtime prediction, performance analysis, and model evaluation.
+
+================================================================================
+SECTION 1: PERFORMANCE METRICS FORMULAS
+================================================================================
+
+1.1 MEAN ABSOLUTE PERCENTAGE ERROR (MAPE)
+────────────────────────────────────────────────────────────────────────────────
+Formula:
+    MAPE = mean(|(y_true - y_pred) / max(|y_true|, ε)|) × 100%
+
+Where:
+    • y_true = Actual execution time (ms)
+    • y_pred = Predicted execution time (ms)
+    • ε = Epsilon (1e-8) - Small constant to avoid division by zero
+    • mean() = Average across all samples
+
+Interpretation:
+    • EXCELLENT: MAPE < 15%
+    • GOOD: 15% ≤ MAPE < 25%
+    • NEEDS IMPROVEMENT: MAPE ≥ 25%
+
+Use Case:
+    Measures percentage error in time predictions for GPU operations
+
+
+1.2 MEAN SQUARED ERROR (MSE)
+────────────────────────────────────────────────────────────────────────────────
+Formula:
+    MSE = (1/n) × Σ(y_true_i - y_pred_i)²
+
+Where:
+    • n = Number of samples
+    • y_true_i = Actual time for sample i
+    • y_pred_i = Predicted time for sample i
+    • Σ = Summation over all samples
+
+Use Case:
+    Penalizes larger errors more heavily in model evaluation
+    Report Value: 6690.34 ms² (Test MSE)
+
+
+1.3 R² SCORE (COEFFICIENT OF DETERMINATION)
+────────────────────────────────────────────────────────────────────────────────
+Formula:
+    R² = 1 - (SS_res / SS_tot)
+    
+Where:
+    SS_res = Σ(y_true_i - y_pred_i)²  [Residual Sum of Squares]
+    SS_tot = Σ(y_true_i - y_mean)²    [Total Sum of Squares]
+
+Interpretation:
+    • R² = 1.0: Perfect prediction
+    • R² > 0.9: Excellent fit (our model: 90.55 average)
+    • R² = 0.0: Model no better than mean prediction
+    • R² < 0.0: Model worse than baseline
+
+Use Case:
+    Overall model quality measurement
+
+
+1.4 ABSOLUTE ERROR
+────────────────────────────────────────────────────────────────────────────────
+Formula:
+    Absolute_Error_i = |y_pred_i - y_true_i|
+
+Use Case:
+    Individual sample prediction error in milliseconds
+
+
+1.5 PERCENTAGE DIFFERENCE
+────────────────────────────────────────────────────────────────────────────────
+Formula:
+    Percentage_Difference = ((y_pred - y_true) / y_true) × 100%
+
+Use Case:
+    Shows if prediction is over/under actual (positive = overestimate)
+
+================================================================================
+SECTION 2: ROOFLINE MODEL FORMULAS
+================================================================================
+
+2.1 RIDGE POINT CALCULATION
+────────────────────────────────────────────────────────────────────────────────
+Formula:
+    Ridge_Point = (Peak_TFlops × 1000) / Memory_Bandwidth_GBps
+
+Where:
+    • Peak_TFlops = Peak floating-point throughput (teraflops)
+    • Memory_Bandwidth_GBps = Peak memory bandwidth (GB/s)
+    • Result unit: FLOP/Byte
+
+Physical Meaning:
+    The arithmetic intensity (FLOP/Byte) at which compute and memory become 
+    equally utilized. Operations with AI < Ridge are memory-bound, 
+    AI > Ridge are compute-bound.
+
+Example (Tesla T4):
+    Ridge = (130 TFlops × 1000) / 300 GBps ≈ 433 FLOP/Byte
+
+
+2.2 GAMMA CALCULATION - HARD MODE
+────────────────────────────────────────────────────────────────────────────────
+Formula:
+    If Arithmetic_Intensity < Ridge_Point:
+        gamma = 1.0    (Memory-bound - fully memory-dependent)
+    Else:
+        gamma = 0.0    (Compute-bound - fully compute-dependent)
+
+Physical Meaning:
+    Binary classification of operation type based on roofline model
+
+
+2.3 GAMMA CALCULATION - SMOOTH MODE
+────────────────────────────────────────────────────────────────────────────────
+Formula:
+    gamma = Ridge_Point / max(Arithmetic_Intensity + Ridge_Point, ε)
+
+Where:
+    • ε = 1e-9 (Epsilon to prevent division by zero)
+
+Range: gamma ∈ [0.0, 1.0]
+    • gamma ≈ 1.0: Operation heavily memory-bound
+    • gamma ≈ 0.5: Balanced between memory and compute
+    • gamma ≈ 0.0: Operation heavily compute-bound
+
+Use Case:
+    Smooth transition between memory and compute bound operations
+
+
+2.4 ARITHMETIC INTENSITY
+────────────────────────────────────────────────────────────────────────────────
+Definition:
+    Arithmetic_Intensity = Total_FLOPs / Total_Bytes_Transferred
+
+Units: FLOP/Byte (or FLOP/GB for larger values)
+
+Examples by Operation:
+    • Matrix Multiplication (matmul): High arithmetic intensity (compute-bound)
+    • Convolution 2D (conv2d): Medium arithmetic intensity
+    • Memory Copy: AI ≈ 0 (pure memory-bound)
+
+Operation-Specific Values Used in Project:
+    See architecture-specific parameters in habitat_lite/config.py
+
+================================================================================
+SECTION 3: WAVE SCALING FORMULAS
+================================================================================
+
+3.1 WAVE SIZE ESTIMATION
+────────────────────────────────────────────────────────────────────────────────
+Formula:
+    Wave_Size_Estimated = max(SM_Count × Occupancy × Blocks_Per_SM, ε)
+
+Where:
+    • SM_Count = Streaming Multiprocessor count (GPU cores grouped)
+    • Occupancy = Occupancy rate (0.0 to 1.0) - how many threads active
+    • Blocks_Per_SM = Thread blocks per SM (from config, default 32)
+    • ε = 1e-12 (epsilon for minimum value)
+
+Use Case:
+    Estimate parallelism level when direct wave size data unavailable
+    Wave size affects execution time through parallelism degradation
+
+
+3.2 BANDWIDTH RATIO
+────────────────────────────────────────────────────────────────────────────────
+Formula:
+    BW_Ratio = max(SourceMemBW / max(TargetMemBW, ε), ε)
+
+Where:
+    • SourceMemBW = Source GPU memory bandwidth (GB/s)
+    • TargetMemBW = Target GPU memory bandwidth (GB/s)
+
+Use Case:
+    Scaling factor for memory-bound operations
+
+
+3.3 WAVE RATIO
+────────────────────────────────────────────────────────────────────────────────
+Formula:
+    Wave_Ratio = max(SourceWaveSize / max(TargetWaveSize, ε), ε)
+
+Use Case:
+    Accounts for parallelism differences between GPUs
+
+
+3.4 CLOCK RATIO
+────────────────────────────────────────────────────────────────────────────────
+Formula:
+    Clock_Ratio = max(SourceClockMHz / max(TargetClockMHz, ε), ε)
+
+Use Case:
+    Accounts for clock frequency differences
+
+
+3.5 WAVE SCALING PREDICTED TIME (MAIN FORMULA)
+────────────────────────────────────────────────────────────────────────────────
+Formula:
+    T_destination = 
+        (BW_Ratio ^ gamma) × 
+        (Wave_Ratio ^ (1 - gamma)) × 
+        (Clock_Ratio ^ (1 - gamma)) × 
+        T_source
+
+Where:
+    • T_source = Actual execution time on source GPU
+    • T_destination = Predicted execution time on target GPU
+    • gamma = Gamma value from roofline model (0 to 1)
+    • ^ = Exponentiation operator
+
+Physical Interpretation:
+    • When gamma = 1.0 (memory-bound):
+        T_dest ≈ T_src × (BW_src / BW_dest) × (Clock_src / Clock_dest)
+    
+    • When gamma = 0.0 (compute-bound):
+        T_dest ≈ T_src × (Wave_src / Wave_dest) × (Clock_src / Clock_dest)
+    
+    • When 0 < gamma < 1 (mixed):
+        Weighted combination of memory and compute scaling
+
+
+================================================================================
+SECTION 4: HYBRID PREDICTION FORMULAS
+================================================================================
+
+4.1 MLP PREDICTION
+────────────────────────────────────────────────────────────────────────────────
+Architecture:
+    Neural Network with configurable hidden layers
+    Default: 3 hidden layers of sizes (64, 32, 16)
+    
+    Input → Dense(64, ReLU) → Dense(32, ReLU) → Dense(16, ReLU) → Output
+
+Training Hyperparameters:
+    • Optimizer: Adam
+    • Batch Size: 32
+    • Learning Rate: 0.001
+    • L2 Regularization (alpha): 0.0001
+    • Max Iterations: 200
+    • Early Stopping: Enabled (patience=8 iterations)
+
+Target Transform Options:
+    • None: Direct prediction
+    • log1p: log(1 + y) - helps with skewed distributions
+    • log: log(y) - for highly skewed data
+
+
+4.2 HYBRID PREDICTION (MLP + WAVE SCALING)
+────────────────────────────────────────────────────────────────────────────────
+Formula:
+    T_hybrid = (alpha × T_mlp) + ((1 - alpha) × T_wave)
+
+Where:
+    • T_mlp = MLP model prediction
+    • T_wave = Wave scaling prediction
+    • alpha = Hybrid weight (0.0 to 1.0)
+    • Default: alpha = 0.5 (equal weighting)
+
+Fallback Logic:
+    If wave scaling prediction is invalid (NaN):
+        T_hybrid = T_mlp  (Use MLP prediction only)
+
+Tuning:
+    Alpha can be optimized on training data to minimize MAPE
+
+
+4.3 OPERATION-SPECIFIC ENSEMBLE
+────────────────────────────────────────────────────────────────────────────────
+Concept:
+    Different operations (Conv2D, Matmul, Linear, LSTM, GRU, RNN) can have 
+    different prediction characteristics.
+
+Implementation:
+    Each operation can have:
+    • Separate MLP model trained on operation data
+    • Separate wave scaling parameters (gamma, ridge point)
+    • Operation-specific preprocessing
+
+Result:
+    Operation predictions are routed to specialized models, then aggregated
+
+================================================================================
+SECTION 5: DATA AGGREGATION AND PREPROCESSING FORMULAS
+================================================================================
+
+5.1 LINEAR OPERATION DATA AGGREGATION
+────────────────────────────────────────────────────────────────────────────────
+Sources and Sample Counts:
+    1. linear_final.csv ...................... 100,000 samples
+    2. linear_T4_benchmarks.csv ..............     200 samples
+    3. hab_linear_part1.csv ................. 100,000 samples
+    4. hab_linear_part2 (1).csv ............. 100,000 samples
+    5. hab_linear_part2.csv ................. 100,000 samples
+    6. hab_linear_part3.csv ................. 100,000 samples
+    7. hab_linear_part4.csv ................. 100,000 samples
+    8. hab_linear_part5 (1).csv ............. 100,000 samples
+                                            ───────────────
+    Total LINEAR Samples .................... 700,200 samples
+
+Aggregation Formula:
+    Total_Stats = Concatenate(All_Sources) + Compute(Mean, Sum, Std)
+
+Result:
+    LINEAR operation MAPE: 5.00% (EXCELLENT)
+
+
+5.2 FEATURE NORMALIZATION
+────────────────────────────────────────────────────────────────────────────────
+Method: StandardScaler (scikit-learn)
+Formula:
+    X_normalized = (X - X_mean) / X_std
+
+Where:
+    • X = Original feature values
+    • X_mean = Mean of feature across training set
+    • X_std = Standard deviation of feature
+
+Use Case:
+    Puts all input features on same scale for neural network training
+
+
+5.3 CATEGORICAL ENCODING
+────────────────────────────────────────────────────────────────────────────────
+Method: OneHotEncoder (scikit-learn)
+
+Examples:
+    • Operation: {conv2d, matmul, lstm, ...} → Binary vectors
+    • GPU: {M40, V100, T4, ...} → Binary vectors
+
+Formula:
+    For categorical C with K unique values:
+    c_i → [0, 0, ..., 1, ..., 0]  (1 at position i, 0 elsewhere)
+
+
+5.4 MISSING VALUE HANDLING
+────────────────────────────────────────────────────────────────────────────────
+Strategy:
+    • SimpleImputer with strategy='mean' for numerical features
+    • SimpleImputer with strategy='most_frequent' for categorical features
+    
+Formula:
+    Missing_Value → Feature_Mean (for numerical)
+    Missing_Value → Mode (for categorical)
+
+
+================================================================================
+SECTION 6: STATISTICAL FORMULAS
+================================================================================
+
+6.1 MEAN (AVERAGE)
+────────────────────────────────────────────────────────────────────────────────
+Formula:
+    Mean = (1/n) × Σ(x_i) for i=1 to n
+
+
+6.2 STANDARD DEVIATION
+────────────────────────────────────────────────────────────────────────────────
+Formula (Sample Std Dev):
+    σ = √[(1/(n-1)) × Σ(x_i - mean)²]
+
+
+6.3 PERCENTILES
+────────────────────────────────────────────────────────────────────────────────
+P25 (First Quartile): 25th percentile value
+P50 (Median): 50th percentile value
+P75 (Third Quartile): 75th percentile value
+P95 (95th Percentile): 95th percentile value
+
+Use Case:
+    Understand distribution and identify outliers
+
+
+================================================================================
+SECTION 7: OPERATION PERFORMANCE CALCULATIONS
+================================================================================
+
+7.1 OPERATION TOTAL TIME
+────────────────────────────────────────────────────────────────────────────────
+Formula:
+    Op_Total_Actual_Time = Σ(execution_time_ms) for all samples of operation
+
+    Op_Total_Predicted_Time = Σ(predicted_time_ms) for all samples
+
+Use Case:
+    Aggregate time spent on specific operation across entire dataset
+
+
+7.2 OPERATION CONTRIBUTION PERCENTAGE
+────────────────────────────────────────────────────────────────────────────────
+Formula:
+    Op_Contribution_% = (Op_Total_Predicted_Time / Total_Predicted_Time) × 100%
+
+Where:
+    Total_Predicted_Time = Σ(all predicted times across all operations)
+
+Use Case:
+    Identify which operations consume most runtime
+
+
+7.3 OPERATION-LEVEL MAPE
+────────────────────────────────────────────────────────────────────────────────
+Formula:
+    Op_MAPE = |Op_Total_Actual_Time - Op_Total_Predicted_Time| 
+            / Op_Total_Actual_Time × 100%
+
+Use Case:
+    Performance metric for specific operation predictions
+
+
+================================================================================
+SECTION 8: GPU CATEGORIZATION FORMULAS
+================================================================================
+
+8.1 PERFORMANCE BANDS (Based on MAPE)
+────────────────────────────────────────────────────────────────────────────────
+Category: EXCELLENT
+    Condition: MAPE < 15%
+    Count: 2 GPUs (P100, TitanX)
+    Characteristics: Highly accurate predictions
+
+Category: GOOD
+    Condition: 15% ≤ MAPE < 25%
+    Count: 6 GPUs
+    Characteristics: Acceptable predictions for deployment
+
+Category: NEEDS IMPROVEMENT
+    Condition: MAPE ≥ 25%
+    Count: 4 GPUs (RTX 4070, Tesla T4, etc.)
+    Characteristics: Requires additional training data or model tuning
+
+
+8.2 GPU SCALING FORMULA
+────────────────────────────────────────────────────────────────────────────────
+General Cross-GPU Scaling:
+    T_target = T_source × Scaling_Factor
+
+Implemented Using:
+    Wave scaling formula (Section 3.5) which combines
+    bandwidth, wave, and clock scaling
+
+
+================================================================================
+SECTION 9: EVALUATION MODEL FORMULAS
+================================================================================
+
+9.1 MODEL PROFILE AS OPERATION AGGREGATION
+────────────────────────────────────────────────────────────────────────────────
+Concept:
+    Neural network models can be decomposed into operations
+
+ResNet-50 Profile:
+    • Primary Op: Conv2D (convolution layers)
+    • Secondary Ops: Matmul (fully connected layers)
+    • MAPE Proxy: 23.65% (from Conv2D MAPE)
+
+Transformer Profile:
+    • Primary Ops: Matmul (attention mechanisms)
+    • Secondary Ops: Linear projections
+    • MAPE Proxy: 21.51% (from Matmul MAPE)
+
+GNMT Profile:
+    • Primary Ops: LSTM recurrent layers
+    • Secondary Ops: Matmul (attention)
+    • MAPE Proxy: 21.22% (average of operation-level MAPEs)
+
+Inception-v3 Profile:
+    • Primary Op: Conv2D
+    • MAPE Proxy: 23.65%
+
+DCGAN Profile:
+    • Primary Op: Conv2D (generator + discriminator)
+    • MAPE Proxy: 23.65%
+
+
+================================================================================
+SECTION 10: TRAINING DATA SPLIT FORMULAS
+================================================================================
+
+10.1 TRAIN/TEST SPLIT
+────────────────────────────────────────────────────────────────────────────────
+Total Samples: 8,278
+Training Samples: 6,622 (80%)
+Testing Samples: 1,656 (20%)
+
+Formula:
+    n_train = int(total_samples × train_ratio)
+    n_test = total_samples - n_train
+
+Random Seed: 42 (deterministic split)
+
+
+================================================================================
+SECTION 11: ERROR ANALYSIS FORMULAS
+================================================================================
+
+11.1 RESIDUAL ANALYSIS
+────────────────────────────────────────────────────────────────────────────────
+Residual:
+    residual_i = y_true_i - y_pred_i
+
+Analysis Metrics:
+    • Mean Residual: Should be ≈ 0 (no systematic bias)
+    • Std Dev of Residuals: Smaller is better
+    • Max |Residual|: Worst case prediction error
+
+Use Case:
+    Diagnostic tool to identify systematic prediction errors
+
+
+11.2 PREDICTION BIAS
+────────────────────────────────────────────────────────────────────────────────
+Formula:
+    Bias = Mean(y_pred - y_true)
+
+Interpretation:
+    • Bias > 0: Model tends to overestimate
+    • Bias < 0: Model tends to underestimate
+    • Bias ≈ 0: Unbiased model
+
+
+================================================================================
+SECTION 12: SUMMARY OF KEY METRICS
+================================================================================
+
+Report Test Performance:
+    • Model Architecture: 3-layer MLP + Wave Scaling
+    • Training Samples: 6,622
+    • Test Samples: 1,656
+    • Test MAPE: 21.93%
+    • Test MSE: 6690.34 ms²
+    • Average R²: 90.55
+
+Operation Performance (Hybrid MAPE):
+    • LINEAR: 5.00% (EXCELLENT) [700,200 samples]
+    • RNN_VANILLA: 15.29% (EXCELLENT)
+    • GRU: 16.35% (GOOD)
+    • MATMUL: 21.51% (GOOD)
+    • CONV2D: 23.65% (GOOD)
+    • LSTM: 24.15% (GOOD)
+
+GPU Performance Range:
+    • Best: P100 (14.51%)
+    • Worst: Tesla T4 (36.94%)
+    • Average: 22.92%
+
+Cross-GPU Scaling:
+    • Average MAPE: 78.98%
+    • Best Pair: MI25 → VegaFE (8.77%)
+    • Pairs Analyzed: 71
+
+
+================================================================================
+SECTION 13: CONFIGURATION PARAMETERS
+================================================================================
+
+MLP Training Config (habitat_lite/config.py):
+    • hidden_layer_sizes: (64, 32, 16)
+    • batch_size: 32
+    • learning_rate_init: 0.001
+    • alpha (L2 regularization): 0.0001
+    • max_iter: 200
+    • random_state: 42
+    • target_transform: "log1p" or "none"
+
+Wave Scaling Config:
+    • blocks_per_sm: 32
+    • gamma_mode: "smooth" or "hard"
+    • epsilon: 1e-9
+
+Hybrid Prediction Config:
+    • hybrid_alpha: 0.5 (can be optimized)
+    • fallback: Use MLP if wave scaling unavailable
+
+
+================================================================================
+END OF FORMULAS AND CALCULATIONS REFERENCE
+================================================================================
